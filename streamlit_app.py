@@ -11,6 +11,8 @@ import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
 
+import options_signals as opt
+
 st.set_page_config(page_title="बाजार नजर", page_icon="📈", layout="centered")
 
 # ------------------------------------------------------------
@@ -587,6 +589,66 @@ def page_ideas():
     st.caption("हे फक्त टेक्निकल संकेत आहेत. कंपनीची ताकद पाहण्यासाठी 'तपासा' दाबा.")
 
 
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_index_intraday(ysym):
+    return opt.get_intraday(ysym)
+
+
+def page_options():
+    st.write("NIFTY, BANKNIFTY आणि SENSEX साठी 15 मिनिटांच्या कॅंडल्सवर CE / PE संकेत — "
+             "जुन्या Telegram बॉटचेच नियम (RSI + EMA 9/21 + MACD + Supertrend).")
+    if st.button("🔄 पुन्हा तपासा"):
+        get_index_intraday.clear()
+    for name, cfg in opt.INDICES.items():
+        try:
+            df = get_index_intraday(cfg["yf"])
+        except Exception:
+            df = pd.DataFrame()
+        with st.container(border=True):
+            if df.empty or len(df) < 40:
+                st.markdown(f"**{name}**")
+                st.warning("डेटा मिळाला नाही. थोड्या वेळाने पुन्हा प्रयत्न करा.")
+                continue
+            a = opt.analyse_index(name, df)
+            c1, c2 = st.columns([3, 2])
+            c1.markdown(f"### {name}")
+            c1.caption(f"शेवटची कॅंडल: {a['time']:%d/%m %I:%M %p}")
+            c2.metric("भाव", inr(a["price"]), None if a["chg"] is None else f"{a['chg']:.2f}%")
+            if a["signal"]:
+                cls = "bull" if a["signal"] == "CE" else "bear"
+                st.markdown(f'<span class="pill {cls}">BUY {a["signal"]} — {a["strike"]} {a["signal"]}</span> '
+                            f'&nbsp; Confidence {a["conf"]}%', unsafe_allow_html=True)
+                st.progress(a["conf"] / 100)
+                st.markdown("💡 " + " + ".join(a["reasons"]))
+                p = opt.PREMIUM_RULES
+                st.caption(f"Premium (LTP) वर: T1 ×{p['T1']:.2f} · T2 ×{p['T2']:.2f} · "
+                           f"T3 ×{p['T3']:.2f} · SL ×{p['SL']:.2f}. LTP तुमच्या ब्रोकर ॲपमध्ये पाहा.")
+            else:
+                st.markdown('<span class="pill neut">आत्ता संकेत नाही</span>', unsafe_allow_html=True)
+                st.caption(f"CE साठी RSI {opt.CE_RSI} पेक्षा कमी, PE साठी {opt.PE_RSI} पेक्षा जास्त हवा, "
+                           "आणि किमान एक पुष्टी.")
+            i1, i2, i3, i4 = st.columns(4)
+            i1.metric("RSI", "—" if a["rsi"] is None else f"{a['rsi']:.0f}")
+            i2.metric("EMA 9/21", "वर" if a["ema_up"] else "खाली")
+            i3.metric("MACD", "वर" if a["macd_up"] else "खाली")
+            i4.metric("Supertrend", "हिरवा" if a["st"] == 1 else "लाल" if a["st"] == -1 else "—")
+            o = a["o"].tail(52)
+            fig = go.Figure()
+            fig.add_trace(go.Candlestick(x=o.index, open=o["Open"], high=o["High"], low=o["Low"],
+                                         close=o["Close"], name=name,
+                                         increasing_line_color="#0a7a3f", decreasing_line_color="#c4122f"))
+            fig.add_trace(go.Scatter(x=o.index, y=o["EMA9"], name="EMA9", line=dict(width=1.3, color="#ff4f00")))
+            fig.add_trace(go.Scatter(x=o.index, y=o["EMA21"], name="EMA21", line=dict(width=1.3, color="#3b82f6")))
+            fig.update_layout(height=260, margin=dict(l=0, r=0, t=6, b=0), xaxis_rangeslider_visible=False,
+                              showlegend=False, dragmode=False,
+                              xaxis=dict(rangebreaks=[dict(bounds=["sat", "mon"]),
+                                                      dict(bounds=[15.5, 9.25], pattern="hour")]))
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="ch" + name)
+    st.caption("Yahoo चा डेटा साधारण 15 मिनिटं उशिराचा असतो. शेवटची कॅंडल अजून चालू असू शकते, "
+               "त्यामुळे संकेत बदलू शकतो. ऑप्शन्समध्ये पैसे लवकर बुडू शकतात — नेहमी स्टॉप-लॉस ठेवा.")
+
+
 def save_wl():
     st.query_params["w"] = ",".join(st.session_state.wl)
 
@@ -629,13 +691,15 @@ if "wl" not in st.session_state:
 st.markdown("# बाजार <b>नजर</b>", unsafe_allow_html=True)
 st.caption("कोणता शेअर वर जाऊ शकतो, कोणता खाली — आणि कंपनी व चार्ट किती मजबूत आहे.")
 
-PAGES = ["🔍 स्टॉक तपासा", "💡 आजच्या कल्पना", "⭐ वॉचलिस्ट"]
+PAGES = ["🔍 स्टॉक तपासा", "💡 आजच्या कल्पना", "📊 ऑप्शन्स CE/PE", "⭐ वॉचलिस्ट"]
 page = st.radio("पान", PAGES, horizontal=True, label_visibility="collapsed", key="page")
 
 if page == PAGES[0]:
     page_check()
 elif page == PAGES[1]:
     page_ideas()
+elif page == PAGES[2]:
+    page_options()
 else:
     page_watch()
 
