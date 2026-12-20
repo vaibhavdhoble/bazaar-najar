@@ -1,0 +1,28 @@
+name: Options Telegram Alerts
+
+on:
+  schedule:
+    - cron: "45 3 * * 1-5"
+    - cron: "*/15 4-9 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test Telegram only? (1 = yes)"
+        default: "0"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install yfinance pandas numpy requests
+      - run: python options_signals.py
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          APP_URL: https://bazaar-najar-vaibhav.streamlit.app
+          TEST_TELEGRAM: ${{ github.event.inputs.test }}
