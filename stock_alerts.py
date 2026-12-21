@@ -5,6 +5,7 @@
 
 import html
 import os
+import time
 from datetime import datetime
 
 from options_signals import IST, send_telegram
@@ -15,13 +16,13 @@ MAX_EACH = 8
 RATING = {"strong": "मजबूत 💪", "average": "सरासरी", "weak": "कमकुवत ⚠️"}
 
 
-def new_signals(data, today):
+def new_signals(data, today, force=False):
     ups, downs, scores = [], [], []
     for sym in BIG50:
         df = data.get(to_yahoo(sym))
         if df is None or len(df) < 60:
             continue
-        if df.index[-1].date() != today:
+        if not force and df.index[-1].date() != today:
             continue                      # आजचा भाव नाही (सुट्टी किंवा डेटा उशिरा)
         a = analyse(df)
         scores.append(a["score"])
@@ -69,15 +70,28 @@ def build_message(ups, downs, scores, today):
 
 def main():
     now = datetime.now(IST)
-    if now.weekday() >= 5:
+    # हाताने "Run workflow" केलं तर तारीख/वार न पाहता शेवटच्या उपलब्ध दिवसाचा रिपोर्ट पाठवतो
+    force = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if now.weekday() >= 5 and not force:
         print("शनिवार/रविवार — काही करत नाही."); return
-    data = fetch_many(tuple(to_yahoo(s) for s in BIG50))
+    data = {}
+    for k in range(3):
+        try:
+            data = fetch_many(tuple(to_yahoo(s) for s in BIG50))
+        except Exception as e:
+            print("प्रयत्न", k + 1, "अयशस्वी:", e)
+        if data:
+            break
+        time.sleep(30)
     if not data:
-        print("Yahoo कडून डेटा मिळाला नाही."); return
-    ups, downs, scores = new_signals(data, now.date())
+        print("Yahoo कडून डेटा मिळाला नाही.")
+        send_telegram("⚠️ बाजार नजर: आज Yahoo कडून शेअर्सचा डेटा मिळाला नाही. उद्या पुन्हा प्रयत्न होईल.")
+        return
+    ups, downs, scores = new_signals(data, now.date(), force)
     if not scores:
         print("आजचा डेटा नाही — बहुधा सुट्टी."); return
-    msg = build_message(ups, downs, scores, now)
+    day = max(df.index[-1] for df in data.values())
+    msg = build_message(ups, downs, scores, day)
     print(msg)
     send_telegram(msg)
 

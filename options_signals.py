@@ -29,9 +29,18 @@ PREMIUM_RULES = {"T1": 1.20, "T2": 1.40, "T3": 1.70, "SL": 0.75}
 # ------------------------------------------------------------
 # डेटा
 # ------------------------------------------------------------
-def get_intraday(ysym, period="5d", interval="15m"):
+def get_intraday(ysym, period="5d", interval="15m", tries=3):
+    import time
     import yfinance as yf
-    df = yf.Ticker(ysym).history(period=period, interval=interval, auto_adjust=True)
+    df = None
+    for k in range(tries):
+        try:
+            df = yf.Ticker(ysym).history(period=period, interval=interval, auto_adjust=True)
+            if df is not None and not df.empty:
+                break
+        except Exception as e:
+            print(ysym, "प्रयत्न", k + 1, "अयशस्वी:", e)
+        time.sleep(15)
     if df is None or df.empty:
         return pd.DataFrame()
     df = df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
@@ -173,12 +182,14 @@ def run_alerts():
     now = datetime.now(IST)
     if now.weekday() >= 5:
         print("शनिवार/रविवार — काही करत नाही."); return
-    sent = 0
+    sent, failed = 0, []
     for name, cfg in INDICES.items():
         try:
             df = get_intraday(cfg["yf"])
         except Exception as e:
-            print(name, "डेटा मिळाला नाही:", e); continue
+            print(name, "डेटा मिळाला नाही:", e); failed.append(name); continue
+        if df.empty:
+            print(name, "डेटा मिळाला नाही"); failed.append(name); continue
         if len(df) < 40:
             print(name, "पुरेसा डेटा नाही"); continue
         if df.index[-1].date() != now.date():
@@ -193,6 +204,9 @@ def run_alerts():
             if send_telegram(alert_text(name, sig, reasons, conf, price, o.index[-2])):
                 sent += 1
     print("पाठवलेले संकेत:", sent)
+    # सकाळच्या पहिल्या स्कॅनमध्ये डेटाच मिळाला नाही तर एकदा कळवतो (दिवसभर spam नको)
+    if failed and now.hour == 9:
+        send_telegram("⚠️ बाजार नजर: " + ", ".join(failed) + " चा डेटा Yahoo कडून मिळाला नाही. पुढच्या स्कॅनमध्ये पुन्हा प्रयत्न होईल.")
 
 
 if __name__ == "__main__":
