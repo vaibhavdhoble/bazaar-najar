@@ -70,8 +70,9 @@ def build_message(ups, downs, scores, today):
 
 def main():
     now = datetime.now(IST)
-    # हाताने "Run workflow" केलं तर तारीख/वार न पाहता शेवटच्या उपलब्ध दिवसाचा रिपोर्ट पाठवतो
-    force = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    # FORCE=1 (GitHub वर हाताने "Run workflow") → तारीख/वार न पाहता शेवटच्या उपलब्ध दिवसाचा रिपोर्ट
+    # FORCE=0 (cron-job.org रोज संध्याकाळी) → फक्त आजचा डेटा असेल तरच
+    force = os.environ.get("FORCE", "0") == "1"
     if now.weekday() >= 5 and not force:
         print("शनिवार/रविवार — काही करत नाही."); return
     data = {}
