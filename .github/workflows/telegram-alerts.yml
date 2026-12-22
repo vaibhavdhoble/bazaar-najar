@@ -1,9 +1,6 @@
 name: Options Telegram Alerts
 
 on:
-  schedule:
-    - cron: "52 3 * * 1-5"
-    - cron: "7,22,37,52 4-9 * * 1-5"
   workflow_dispatch:
     inputs:
       test:
