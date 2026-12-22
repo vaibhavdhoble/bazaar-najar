@@ -1,9 +1,11 @@
 name: Stock Telegram Alerts
 
 on:
-  schedule:
-    - cron: "41 10 * * 1-5"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Send latest report even if not today? (1 = yes)"
+        default: "1"
 
 jobs:
   scan:
@@ -20,3 +22,4 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           APP_URL: https://bazaar-najar-vaibhav.streamlit.app
+          FORCE: ${{ github.event.inputs.force }}
